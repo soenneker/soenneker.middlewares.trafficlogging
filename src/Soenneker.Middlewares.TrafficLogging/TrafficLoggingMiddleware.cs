@@ -107,7 +107,7 @@ public sealed class TrafficLoggingMiddleware : ITrafficLoggingMiddleware
         if (capture is not null && response.StatusCode is not (StatusCodes.Status204NoContent or StatusCodes.Status304NotModified) &&
             LooksTextLike(response.ContentType))
         {
-            body = TrafficLogSanitizer.Sanitize(Decode(capture.Captured, GetEncoding(response.ContentType)), _maxLoggedBodyBytes);
+            body = TrafficLogSanitizer.Sanitize(capture.Decode(GetEncoding(response.ContentType)), _maxLoggedBodyBytes);
         }
 
         _logger.LogInformation(
@@ -191,6 +191,4 @@ public sealed class TrafficLoggingMiddleware : ITrafficLoggingMiddleware
             return Encoding.UTF8;
         }
     }
-
-    private static string Decode(ReadOnlySpan<byte> bytes, Encoding encoding) => encoding.GetString(bytes);
 }

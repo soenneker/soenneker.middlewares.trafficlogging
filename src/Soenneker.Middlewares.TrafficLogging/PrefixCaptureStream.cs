@@ -2,6 +2,8 @@ using Soenneker.Extensions.ValueTask;
 using Soenneker.Extensions.Task;
 using System;
 using System.IO;
+using System.Buffers;
+using System.Text;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
@@ -11,7 +13,9 @@ namespace Soenneker.Middlewares.TrafficLogging;
 internal sealed class PrefixCaptureStream : Stream
 {
     private readonly Stream _inner;
-    private readonly byte[] _captured;
+    private readonly int _limit;
+    private byte[]? _captured;
+    private bool _disposed;
     private readonly object _lock = new();
     private int _capturedLength;
     private long _totalBytesWritten;
@@ -19,10 +23,16 @@ internal sealed class PrefixCaptureStream : Stream
     public PrefixCaptureStream(Stream inner, int captureLimit)
     {
         _inner = inner;
-        _captured = new byte[captureLimit];
+        ArgumentOutOfRangeException.ThrowIfNegative(captureLimit);
+        _limit = captureLimit;
     }
 
-    public ReadOnlySpan<byte> Captured => _captured.AsSpan(0, _capturedLength);
+    public string Decode(Encoding encoding)
+    {
+        lock (_lock)
+            return encoding.GetString(_captured.AsSpan(0, _capturedLength));
+    }
+
     public long TotalBytesWritten => Interlocked.Read(ref _totalBytesWritten);
 
     public override bool CanRead => _inner.CanRead;
@@ -82,7 +92,19 @@ internal sealed class PrefixCaptureStream : Stream
     protected override void Dispose(bool disposing)
     {
         if (disposing)
-            CryptographicOperations.ZeroMemory(_captured);
+        {
+            lock (_lock)
+            {
+                _disposed = true;
+                if (_captured is { } buffer)
+                {
+                    CryptographicOperations.ZeroMemory(buffer.AsSpan(0, _capturedLength));
+                    _captured = null;
+                    _capturedLength = 0;
+                    ArrayPool<byte>.Shared.Return(buffer);
+                }
+            }
+        }
 
         base.Dispose(disposing);
     }
@@ -97,10 +119,11 @@ internal sealed class PrefixCaptureStream : Stream
     {
         lock (_lock)
         {
-            int remaining = _captured.Length - _capturedLength;
-            if (remaining <= 0)
+            int remaining = _limit - _capturedLength;
+            if (_disposed || remaining <= 0 || source.IsEmpty)
                 return;
 
+            _captured ??= ArrayPool<byte>.Shared.Rent(_limit);
             int count = Math.Min(remaining, source.Length);
             source[..count].CopyTo(_captured.AsSpan(_capturedLength));
             _capturedLength += count;
