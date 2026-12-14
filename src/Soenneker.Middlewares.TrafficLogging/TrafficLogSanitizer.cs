@@ -1,87 +1,66 @@
-using Soenneker.Extensions.String;
-using Soenneker.Utils.PooledStringBuilders;
 using System;
-using System.Runtime.CompilerServices;
+using System.Buffers;
 
 namespace Soenneker.Middlewares.TrafficLogging;
 
 internal static class TrafficLogSanitizer
 {
+    // C0 and C1 control characters, including DEL.
+    private static readonly SearchValues<char> _controls = SearchValues.Create(
+        "\u0000\u0001\u0002\u0003\u0004\u0005\u0006\u0007\u0008\u0009\u000a\u000b\u000c\u000d\u000e\u000f" +
+        "\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019\u001a\u001b\u001c\u001d\u001e\u001f" +
+        "\u007f\u0080\u0081\u0082\u0083\u0084\u0085\u0086\u0087\u0088\u0089\u008a\u008b\u008c\u008d\u008e\u008f\u0090\u0091\u0092\u0093\u0094\u0095\u0096\u0097\u0098\u0099\u009a\u009b\u009c\u009d\u009e\u009f");
+
     public static string? Sanitize(string? value, int maxLength = 4096)
     {
-        if (value.IsNullOrEmpty())
+        if (string.IsNullOrEmpty(value))
             return value;
 
-        ReadOnlySpan<char> source = value.AsSpan();
-        int len = Math.Min(source.Length, maxLength);
+        const string suffix = "...[truncated]";
+        int length = Math.Clamp(maxLength, 0, value.Length);
+        ReadOnlySpan<char> source = value.AsSpan(0, length);
+        int first = source.IndexOfAny(_controls);
+        if (first < 0)
+            return length == value.Length ? value : string.Concat(source, suffix);
 
-        bool needsEscaping = false;
-
-        for (int i = 0; i < len; i++)
+        int end = source.LastIndexOfAny(_controls) + 1;
+        int size = length == value.Length ? length : checked(length + suffix.Length);
+        foreach (char c in source[first..end])
         {
-            char c = source[i];
-
-            if (c is '\r' or '\n' or '\t' || char.IsControl(c))
-            {
-                needsEscaping = true;
-                break;
-            }
+            if (char.IsControl(c))
+                size = checked(size + (c is '\r' or '\n' or '\t' ? 1 : 5));
         }
 
-        if (!needsEscaping && source.Length <= maxLength)
-            return value;
-
-        var sb = new PooledStringBuilder(len + 16);
-
-        for (int i = 0; i < len; i++)
+        return string.Create(size, (value, first, length, end), static (output, state) =>
         {
-            char c = source[i];
-
-            switch (c)
+            ReadOnlySpan<char> input = state.value.AsSpan(0, state.length);
+            input[..state.first].CopyTo(output);
+            int index = state.first;
+            const string hex = "0123456789abcdef";
+            foreach (char c in input[state.first..state.end])
             {
-                case '\r':
-                    sb.Append("\\r");
-                    break;
-                case '\n':
-                    sb.Append("\\n");
-                    break;
-                case '\t':
-                    sb.Append("\\t");
-                    break;
-                default:
-                    if (char.IsControl(c))
-                    {
-                        AppendUnicodeEscape(ref sb, c);
-                    }
-                    else
-                    {
-                        sb.Append(c);
-                    }
+                if (!char.IsControl(c))
+                {
+                    output[index++] = c;
+                    continue;
+                }
 
-                    break;
+                output[index++] = '\\';
+                if (c is '\r' or '\n' or '\t')
+                    output[index++] = c == '\r' ? 'r' : c == '\n' ? 'n' : 't';
+                else
+                {
+                    output[index++] = 'u';
+                    output[index++] = '0';
+                    output[index++] = '0';
+                    output[index++] = hex[c >> 4];
+                    output[index++] = hex[c & 15];
+                }
             }
-        }
 
-        if (source.Length > maxLength)
-            sb.Append("...[truncated]");
-
-        return sb.ToStringAndDispose();
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void AppendUnicodeEscape(ref PooledStringBuilder sb, char c)
-    {
-        sb.Append('\\');
-        sb.Append('u');
-        sb.Append(ToHexChar((c >> 12) & 0xF));
-        sb.Append(ToHexChar((c >> 8) & 0xF));
-        sb.Append(ToHexChar((c >> 4) & 0xF));
-        sb.Append(ToHexChar(c & 0xF));
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static char ToHexChar(int value)
-    {
-        return (char)(value < 10 ? '0' + value : 'a' + (value - 10));
+            input[state.end..].CopyTo(output[index..]);
+            if (state.length < state.value.Length)
+                suffix.CopyTo(output[^suffix.Length..]);
+        });
     }
 }

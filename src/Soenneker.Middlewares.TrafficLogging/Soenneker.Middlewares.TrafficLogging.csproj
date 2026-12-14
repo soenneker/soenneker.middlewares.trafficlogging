@@ -57,6 +57,5 @@
         <PackageReference Include="Soenneker.Extensions.String" Version="11.0.851" />
         <PackageReference Include="Soenneker.Extensions.Task" Version="11.0.149" />
         <PackageReference Include="Soenneker.Extensions.ValueTask" Version="11.0.141" />
-        <PackageReference Include="Soenneker.Utils.PooledStringBuilders" Version="11.0.52" />
     </ItemGroup>
 </Project>
