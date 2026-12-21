@@ -47,8 +47,32 @@ public class TrafficLoggingMiddlewareTests : HostedUnitTest
             throw new InvalidOperationException("The response capture stream did not forward the complete response body.");
     }
 
+    [Test]
+    public async Task Sensitive_headers_are_redacted_and_ordinary_values_are_preserved()
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection().Build();
+        config["TrafficLogging:LogHeaders"] = "true";
+        var logger = new EnabledLogger<TrafficLoggingMiddleware>();
+        var middleware = new TrafficLoggingMiddleware(_ => Task.CompletedTask, logger, config);
+        var context = new DefaultHttpContext();
+        string[] sensitive = ["Authorization", "Proxy-Authorization", "Cookie", "Set-Cookie", "X-Api-Key", "Api-Key",
+            "X-Auth-Token", "X-Access-Token", "X-CSRF-Token", "X-XSRF-Token", "client-KEY", "MySecret", "Api-Key-Id"];
+        foreach (string name in sensitive)
+            context.Request.Headers[name] = "hidden";
+        context.Request.Headers["Accept"] = "application/json";
+
+        await middleware.Invoke(context);
+
+        Dictionary<string, string> headers = logger.RequestHeaders ?? throw new InvalidOperationException("Missing headers");
+        foreach (string name in sensitive)
+            await Assert.That(headers[name]).IsEqualTo("[REDACTED]");
+        await Assert.That(headers["Accept"]).IsEqualTo("application/json");
+    }
+
     private sealed class EnabledLogger<T> : ILogger<T>
     {
+        public Dictionary<string, string>? RequestHeaders { get; private set; }
+
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
         public bool IsEnabled(LogLevel logLevel) => true;
@@ -56,6 +80,10 @@ public class TrafficLoggingMiddlewareTests : HostedUnitTest
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
             Func<TState, Exception?, string> formatter)
         {
+            if (state is IEnumerable<KeyValuePair<string, object?>> fields)
+                foreach (var field in fields)
+                    if (field.Key == "@Headers" && field.Value is Dictionary<string, string> headers)
+                        RequestHeaders ??= headers;
         }
     }
 }

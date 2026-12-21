@@ -39,7 +39,7 @@ public sealed class TrafficLoggingMiddleware : ITrafficLoggingMiddleware
 
     public async Task Invoke(HttpContext context)
     {
-        if (context.WebSockets?.IsWebSocketRequest == true || !_logger.IsEnabled(LogLevel.Information))
+        if (!_logger.IsEnabled(LogLevel.Information) || context.WebSockets?.IsWebSocketRequest == true)
         {
             await _next(context).NoSync();
             return;
@@ -81,7 +81,7 @@ public sealed class TrafficLoggingMiddleware : ITrafficLoggingMiddleware
         string? body = null;
         long? bodyLength = request.ContentLength;
 
-        if (_logRequestBody && ShouldReadBody(request.Method, request.ContentLength, request.ContentType))
+        if (_logRequestBody && ShouldReadBody(request.Method, bodyLength, request.ContentType))
         {
             request.EnableBuffering();
 
@@ -179,7 +179,7 @@ public sealed class TrafficLoggingMiddleware : ITrafficLoggingMiddleware
             charset = charset[..semi];
 
         charset = charset.Trim().Trim('"');
-        if (charset.Length == 0)
+        if (charset.Length == 0 || charset.Equals("utf-8", StringComparison.OrdinalIgnoreCase))
             return Encoding.UTF8;
 
         try
