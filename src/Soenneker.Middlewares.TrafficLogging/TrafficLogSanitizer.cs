@@ -19,7 +19,16 @@ internal static class TrafficLogSanitizer
         const string suffix = "...[truncated]";
         int length = Math.Clamp(maxLength, 0, value.Length);
         ReadOnlySpan<char> source = value.AsSpan(0, length);
-        int first = source.IndexOfAny(_controls);
+        int first = source.IndexOfAnyExceptInRange(' ', '~');
+        if (first >= 0 && source[first] > '~')
+        {
+            ReadOnlySpan<char> remaining = source[first..];
+            int low = remaining.IndexOfAnyInRange('\0', '\u001f');
+            int high = remaining.IndexOfAnyInRange('\u007f', '\u009f');
+            int control = low < 0 ? high : high < 0 ? low : Math.Min(low, high);
+            first = control < 0 ? -1 : first + control;
+        }
+
         if (first < 0)
             return length == value.Length ? value : string.Concat(source, suffix);
 
