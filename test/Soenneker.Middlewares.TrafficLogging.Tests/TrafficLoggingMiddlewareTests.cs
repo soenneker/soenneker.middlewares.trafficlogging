@@ -60,6 +60,8 @@ public class TrafficLoggingMiddlewareTests : HostedUnitTest
         foreach (string name in sensitive)
             context.Request.Headers[name] = "hidden";
         context.Request.Headers["Accept"] = "application/json";
+        string run = new string('\u00e9', 48);
+        context.Request.Headers["X-Trace"] = "\u001b" + run + "\t" + run + "\u009f";
 
         await middleware.Invoke(context);
 
@@ -67,6 +69,7 @@ public class TrafficLoggingMiddlewareTests : HostedUnitTest
         foreach (string name in sensitive)
             await Assert.That(headers[name]).IsEqualTo("[REDACTED]");
         await Assert.That(headers["Accept"]).IsEqualTo("application/json");
+        await Assert.That(headers["X-Trace"]).IsEqualTo("\\u001b" + run + "\\t" + run + "\\u009f");
     }
 
     private sealed class EnabledLogger<T> : ILogger<T>
