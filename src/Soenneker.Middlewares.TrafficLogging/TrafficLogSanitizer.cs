@@ -15,13 +15,23 @@ internal static class TrafficLogSanitizer
         "\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019\u001a\u001b\u001c\u001d\u001e\u001f" +
         "\u007f\u0080\u0081\u0082\u0083\u0084\u0085\u0086\u0087\u0088\u0089\u008a\u008b\u008c\u008d\u008e\u008f\u0090\u0091\u0092\u0093\u0094\u0095\u0096\u0097\u0098\u0099\u009a\u009b\u009c\u009d\u009e\u009f");
 
+    private const string _suffix = "...[truncated]";
+
+    internal static string SanitizeJoined(ReadOnlySpan<char> value, int limit)
+    {
+        ReadOnlySpan<char> prefix = value[..Math.Min(value.Length, limit)];
+        if (prefix.ContainsAny(_controls))
+            return Sanitize(value.ToString(), limit)!;
+
+        return value.Length > limit ? string.Concat(prefix, _suffix) : value.ToString();
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static string? Sanitize(string? value, int maxLength = 4096)
     {
         if (string.IsNullOrEmpty(value))
             return value;
 
-        const string suffix = "...[truncated]";
         int length = Math.Clamp(maxLength, 0, value.Length);
         ReadOnlySpan<char> source = value.AsSpan(0, length);
         int first = source.IndexOfAnyExceptInRange(' ', '~');
@@ -35,10 +45,10 @@ internal static class TrafficLogSanitizer
         }
 
         if (first < 0)
-            return length == value.Length ? value : string.Concat(source, suffix);
+            return length == value.Length ? value : string.Concat(source, _suffix);
 
         int end = source.LastIndexOfAny(_controls) + 1;
-        int size = length == value.Length ? length : checked(length + suffix.Length);
+        int size = length == value.Length ? length : checked(length + _suffix.Length);
         ReadOnlySpan<char> escaped = source[first..end];
         while (escaped.Length >= 16 && Vector256.IsHardwareAccelerated)
         {
@@ -96,7 +106,7 @@ internal static class TrafficLogSanitizer
 
             input[state.end..].CopyTo(output[index..]);
             if (state.length < state.value.Length)
-                suffix.CopyTo(output[^suffix.Length..]);
+                _suffix.CopyTo(output[^_suffix.Length..]);
         });
     }
 

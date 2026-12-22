@@ -60,6 +60,8 @@ public class TrafficLoggingMiddlewareTests : HostedUnitTest
         foreach (string name in sensitive)
             context.Request.Headers[name] = "hidden";
         context.Request.Headers["Accept"] = "application/json";
+        context.Request.Headers["X-Multiple"] = new[] { "", "one\n", "", new string('x', 4096) };
+        context.Request.Headers["X-Exact"] = new[] { "a", new string('b', 510) };
         string run = new string('\u00e9', 48);
         context.Request.Headers["X-Trace"] = "\u001b" + run + "\t" + run + "\u009f";
 
@@ -69,6 +71,8 @@ public class TrafficLoggingMiddlewareTests : HostedUnitTest
         foreach (string name in sensitive)
             await Assert.That(headers[name]).IsEqualTo("[REDACTED]");
         await Assert.That(headers["Accept"]).IsEqualTo("application/json");
+        await Assert.That(headers["X-Multiple"]).IsEqualTo("one\\n," + new string('x', 507) + "...[truncated]");
+        await Assert.That(headers["X-Exact"]).IsEqualTo("a," + new string('b', 510));
         await Assert.That(headers["X-Trace"]).IsEqualTo("\\u001b" + run + "\\t" + run + "\\u009f");
     }
 
