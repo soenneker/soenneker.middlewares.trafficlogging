@@ -54,7 +54,7 @@
     </ItemGroup>
     <ItemGroup>
         <PackageReference Include="Soenneker.Extensions.Stream" Version="11.0.213" />
-        <PackageReference Include="Soenneker.Extensions.String" Version="11.0.871" />
+        <PackageReference Include="Soenneker.Extensions.String" Version="11.0.872" />
         <PackageReference Include="Soenneker.Extensions.Task" Version="11.0.152" />
         <PackageReference Include="Soenneker.Extensions.ValueTask" Version="11.0.144" />
     </ItemGroup>
